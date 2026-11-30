@@ -81,8 +81,15 @@ def pede_link(achado: dict) -> bool:
 
 
 def pede_outras_guias(achado: dict) -> bool:
-    """Imagem repetida em outro beneficiário: o auditor tem que dizer em quais guias."""
+    """Imagem repetida em outro beneficiário: o auditor tem que apontar as outras guias, relacionando-as
+    no achado (mesmo processo) ou digitando as de outros processos."""
     return bool(glosas_do_achado(achado) & {"46", "463"})
+
+
+def guias_da_mesma_imagem(achado: dict) -> list:
+    """As relacionadas no achado (quando há mais de uma) e as informadas de outros processos."""
+    relacionadas = achado["guias"] if len(achado["guias"]) > 1 else []
+    return list(dict.fromkeys(relacionadas + achado.get("outras_guias", [])))
 
 
 def link_do_achado(achado: dict) -> str:
@@ -92,8 +99,8 @@ def link_do_achado(achado: dict) -> str:
 def pendencias(achado: dict) -> list:
     """O que impede o achado de ir pro arquivo."""
     faltas = []
-    if pede_outras_guias(achado) and not achado.get("outras_guias"):
-        faltas.append("informe as guias de outro beneficiário onde a imagem foi encontrada")
+    if pede_outras_guias(achado) and not guias_da_mesma_imagem(achado):
+        faltas.append("relacione outra guia da lista ou informe a guia de outro processo com a mesma imagem")
     if str(achado.get("relato") or "").rstrip(" .,:;…").lower().endswith(FIM_ABERTO):
         faltas.append(f"termine a justificativa depois de \"{FIM_ABERTO}\"")
     return faltas
@@ -107,14 +114,15 @@ def guias_nao_citadas(achado: dict) -> list:
 
 
 def tem_conteudo(achado: dict) -> bool:
-    """Só vai pro arquivo o achado em que o auditor mexeu: relato editado, imagem, link ou outras guias."""
+    """Só vai pro arquivo o achado em que o auditor mexeu: relato editado, imagem, link, slide
+    complementar ou guias da mesma imagem."""
     extras = any(str(e.get("texto") or "").strip() for e in achado.get("extras", []))
     return bool(relato_editado(achado) or achado.get("imagens") or link_do_achado(achado) or extras
-                or (pede_outras_guias(achado) and achado.get("outras_guias")))
+                or (pede_outras_guias(achado) and guias_da_mesma_imagem(achado)))
 
 
 def _padrao(achado: dict) -> str:
-    return montar_relato(achado["guias"], achado.get("itens", {}), achado.get("outras_guias", []))
+    return montar_relato(achado["guias"], achado.get("itens", {}), guias_da_mesma_imagem(achado))
 
 
 def atualizar_padrao(achado: dict) -> bool:

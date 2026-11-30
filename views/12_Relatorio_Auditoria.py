@@ -395,9 +395,11 @@ with col_form:
 
         if pede_outras_guias(achado):
             outras_txt = st.text_input(
-                "Guias de outro beneficiário com a mesma imagem (obrigatório)",
+                "Guias de outros processos com a mesma imagem"
+                + (" (opcional)" if len(achado["guias"]) > 1 else " (obrigatório se não relacionar acima)"),
                 ", ".join(achado["outras_guias"]), key=f"ra_outrasg_{aid}_{achado.get('revisao', 0)}",
-                placeholder="Números das guias, separados por vírgula")
+                placeholder="Números das guias, separados por vírgula",
+                help="As guias deste processo você relaciona acima; aqui entram as que não estão na lista.")
             achado["outras_guias"] = _separar_guias(outras_txt)
 
         achado["relato"] = st.text_area(
