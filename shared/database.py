@@ -5,6 +5,7 @@ import json
 import time
 import bcrypt
 from datetime import datetime, timezone
+from urllib.parse import quote
 from cryptography.fernet import Fernet
 import base64
 
@@ -1431,6 +1432,64 @@ class DatabaseManager:
         if not linhas:
             return None
         return base64.b64decode(self.fernet.decrypt(linhas[0]["payload_cifrado"].encode("utf-8")))
+
+    # --- Rascunho do relatório de auditoria (ver migrations/relatorio_rascunho.sql) ---
+    # Tabelas sem policy pra anon: tudo pelo service_role, sempre filtrado pelo usuário logado.
+    def _rascunho_url(self, tabela: str, usuario: str) -> str:
+        if not usuario:
+            raise ValueError("rascunho sem usuário")
+        return f"{self.supabase_url}/rest/v1/{tabela}?usuario_id=eq.{quote(usuario, safe='')}"
+
+    def _rascunho_gravar(self, tabela: str, conflito: str, linha: dict):
+        url = f"{self.supabase_url}/rest/v1/{tabela}?on_conflict={conflito}"
+        headers = {**self._admin_headers(), "Prefer": "resolution=merge-duplicates,return=minimal"}
+        resposta = requests.post(url, headers=headers, json=linha, timeout=60)
+        if not resposta.ok:
+            raise SupabaseHTTPError(f"Falha ao salvar o rascunho: HTTP {resposta.status_code}", resposta.status_code)
+
+    def _rascunho_apagar(self, url: str):
+        resposta = requests.delete(url, headers=self._admin_headers(), timeout=60)
+        if not resposta.ok:
+            raise SupabaseHTTPError(f"Falha ao apagar o rascunho: HTTP {resposta.status_code}", resposta.status_code)
+
+    def salvar_rascunho_relatorio(self, usuario: str, texto: str):
+        self._rascunho_gravar("relatorio_rascunho", "usuario_id", {
+            "usuario_id": usuario, "payload_cifrado": self.criptografar(texto),
+            "atualizado_em": datetime.now(timezone.utc).isoformat(),
+        })
+
+    def salvar_imagem_rascunho(self, usuario: str, imagem_id: str, dados: bytes):
+        """O rascunho do usuário precisa existir antes (chave estrangeira)."""
+        self._rascunho_gravar("relatorio_rascunho_imagem", "usuario_id,imagem_id", {
+            "usuario_id": usuario, "imagem_id": imagem_id,
+            "payload_cifrado": self.criptografar(base64.b64encode(dados).decode("ascii")),
+        })
+
+    def carregar_rascunho_relatorio(self, usuario: str):
+        """(texto, atualizado_em) ou None."""
+        url = self._rascunho_url("relatorio_rascunho", usuario) + "&select=payload_cifrado,atualizado_em"
+        linhas = self._get_paginado(url, headers=self._admin_headers())
+        if not linhas:
+            return None
+        texto = self.fernet.decrypt(linhas[0]["payload_cifrado"].encode("utf-8")).decode("utf-8")
+        return texto, linhas[0]["atualizado_em"]
+
+    def carregar_imagens_rascunho(self, usuario: str) -> dict:
+        url = self._rascunho_url("relatorio_rascunho_imagem", usuario)
+        linhas = self._get_paginado(url + "&select=imagem_id,payload_cifrado&order=imagem_id",
+                                    headers=self._admin_headers())
+        return {
+            linha["imagem_id"]: base64.b64decode(self.fernet.decrypt(linha["payload_cifrado"].encode("utf-8")))
+            for linha in linhas
+        }
+
+    def apagar_imagem_rascunho(self, usuario: str, imagem_id: str):
+        url = self._rascunho_url("relatorio_rascunho_imagem", usuario)
+        self._rascunho_apagar(f"{url}&imagem_id=eq.{quote(imagem_id, safe='')}")
+
+    def apagar_rascunho_relatorio(self, usuario: str):
+        """As imagens vão junto (on delete cascade)."""
+        self._rascunho_apagar(self._rascunho_url("relatorio_rascunho", usuario))
 
     # --- Segurança e Hashing ---
     def criptografar(self, texto: str) -> str:

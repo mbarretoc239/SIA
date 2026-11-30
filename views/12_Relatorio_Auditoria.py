@@ -31,6 +31,7 @@ from services.relatorio_auditoria.componentes import imagens_coladas, marcar_ima
 from services.relatorio_auditoria.documento import extrair_documento
 from services.relatorio_auditoria.itens import ler_itens
 from services.relatorio_auditoria.pdf import pptx_para_pdf
+from services.relatorio_auditoria.rascunho import restaurar, serializar
 from services.relatorio_auditoria.slides import (
     MODELO,
     gerar_pptx,
@@ -59,11 +60,90 @@ estado = st.session_state
 CAMPOS_CAPA = ("mes", "prestador", "documento", "cidade", "uf")
 
 
-def _reiniciar():
+def _usuario() -> str:
+    return str(estado.get("usuario_id") or "")
+
+
+def _limpar_estado():
     versao = estado.get("ra_versao_upload", 0) + 1
     for chave in [k for k in estado.keys() if str(k).startswith("ra_")]:
         del estado[chave]
     estado.ra_versao_upload = versao  # key nova: senão o uploader traria os arquivos antigos de volta
+
+
+def _apagar_rascunho():
+    estado.db.apagar_rascunho_relatorio(_usuario())
+    estado.rascunho_assinatura, estado.rascunho_imagens = None, set()
+
+
+def _reiniciar():
+    if _usuario() and estado.get("rascunho_usuario") == _usuario():
+        try:
+            _apagar_rascunho()
+        except Exception as erro:
+            st.error(f"Não foi possível apagar o rascunho salvo: {erro}")
+            return
+    _limpar_estado()
+
+
+def _carregar_rascunho():
+    """Uma vez por sessão e por usuário. Enquanto não conseguir ler, também não grava: gravar por cima
+    apagaria o rascunho que está no banco."""
+    usuario = _usuario()
+    dono = estado.get("rascunho_usuario")
+    if not usuario or dono == usuario:
+        return
+    if dono:  # outro login na mesma sessão do navegador
+        _limpar_estado()
+        _iniciar_estado()
+        del estado["rascunho_usuario"]
+    aviso = "O rascunho está indisponível: o que você fizer agora não será salvo."
+    if estado.ra_achados or estado.ra_arquivos:
+        st.warning(aviso + " Recarregue a página para tentar de novo.")
+        return
+    try:
+        salvo = estado.db.carregar_rascunho_relatorio(usuario)
+        imagens = estado.db.carregar_imagens_rascunho(usuario) if salvo else {}
+        valores, perdidas = restaurar(salvo[0], imagens) if salvo else ({}, 0)
+    except Exception as erro:
+        st.warning(f"{aviso} ({erro})")
+        return
+    for chave, valor in valores.items():
+        estado[chave] = valor
+    estado.rascunho_usuario = usuario
+    estado.rascunho_imagens = set(imagens)
+    # None = não há nada no banco; "" = há, e ainda não foi comparado com a tela
+    estado.rascunho_assinatura = "" if salvo else None
+    if salvo:
+        quando = pd.Timestamp(salvo[1]).tz_convert("America/Sao_Paulo").strftime("%d/%m às %H:%M")
+        st.info(f"Rascunho de {quando} restaurado. Para começar do zero, use \"Novo relatório\".")
+    if perdidas:
+        st.warning(f"{perdidas} imagem(ns) do rascunho não foram encontradas: anexe de novo.")
+
+
+def _salvar_rascunho():
+    usuario = _usuario()
+    if not usuario or estado.get("rascunho_usuario") != usuario:
+        return
+    try:
+        if not (estado.ra_achados or estado.ra_arquivos):
+            if estado.rascunho_assinatura is not None:
+                _apagar_rascunho()
+            return
+        texto, imagens = serializar(estado, CAMPOS_CAPA)
+        assinatura = hashlib.md5(texto.encode("utf-8")).hexdigest()
+        if assinatura == estado.rascunho_assinatura:
+            return
+        estado.db.salvar_rascunho_relatorio(usuario, texto)
+        for imagem_id in set(imagens) - estado.rascunho_imagens:
+            estado.db.salvar_imagem_rascunho(usuario, imagem_id, imagens[imagem_id])
+            estado.rascunho_imagens.add(imagem_id)
+        for imagem_id in estado.rascunho_imagens - set(imagens):
+            estado.db.apagar_imagem_rascunho(usuario, imagem_id)
+            estado.rascunho_imagens.discard(imagem_id)
+        estado.rascunho_assinatura = assinatura
+    except Exception as erro:
+        st.warning(f"O rascunho não foi salvo: {erro}")
 
 
 def _iniciar_estado():
@@ -141,19 +221,6 @@ def _carregar_modelo():
             return MODELO.read_bytes() if MODELO.exists() else None
         estado.modelo_relatorio = dados or (MODELO.read_bytes() if MODELO.exists() else None)
     return estado.modelo_relatorio
-
-
-def _trocar_modelo(dados: bytes):
-    try:
-        gerar_pptx({}, [], dados)  # recusa arquivo que não serve de modelo antes de gravar
-    except Exception as erro:
-        st.error(f"Este arquivo não serve de modelo: {erro}")
-        return
-    if not estado.db.salvar_modelo_relatorio(dados, estado.get("auditor_nome", "")):
-        st.error("Não foi possível salvar o modelo.")
-        return
-    estado.modelo_relatorio = dados
-    st.success("Modelo atualizado.")
 
 
 def _anexar_imagem(achado, nome, dados) -> bool:
@@ -254,13 +321,15 @@ col_titulo, col_novo = st.columns([5, 1], vertical_alignment="bottom")
 with col_titulo:
     st.title("Relatório de auditoria")
     st.caption(
-        "MVP. Envie a 5302, escreva o relato, anexe as imagens e baixe o PowerPoint ou o PDF. "
-        "Nada é salvo: recarregar a página apaga o relatório."
+        "Envie a 5302, escreva o relato, anexe as imagens e baixe o PowerPoint ou o PDF. "
+        "O rascunho é salvo automaticamente."
     )
 with col_novo:
     with st.popover("Novo relatório", use_container_width=True):
         st.caption("Apaga tudo o que foi preenchido nesta tela.")
         st.button("Apagar e recomeçar", on_click=_reiniciar, use_container_width=True)
+
+_carregar_rascunho()
 
 # --- 1. 5302 ---------------------------------------------------------------
 st.markdown("### 1. Relatório 5302")
@@ -545,14 +614,8 @@ if incluidos:
                f"Primeiro título: {titulo_achado(incluidos[0])}")
 
 modelo = _carregar_modelo()
-if estado.get("role_interno") == "Admin":
-    with st.expander("Trocar o modelo do relatório", expanded=modelo is None):
-        st.caption("Arquivo com 3 slides: capa, fundo do achado e fechamento. Vale para todos e é guardado cifrado.")
-        envio = st.file_uploader("Novo modelo (.pptx)", type=["pptx"], key="modelo_relatorio_upload")
-        if st.button("Salvar modelo", disabled=envio is None):
-            _trocar_modelo(envio.getvalue())
 if modelo is None:
-    st.warning("O modelo do relatório não foi encontrado. Peça a um Admin para enviá-lo.")
+    st.warning("O modelo do relatório não foi encontrado. Um Admin ou Gestor envia em Configurações.")
 sem_modelo = modelo is None
 
 # assinatura do conteúdo: depois de qualquer edição, o arquivo antigo some e precisa gerar de novo
@@ -585,3 +648,5 @@ if gerado and gerado[0] == assinatura and not bloqueios:
             "Baixar PDF", gerado[2], file_name=f"RELATÓRIO - {nome_limpo}.pdf", mime="application/pdf",
             use_container_width=True,
         )
+
+_salvar_rascunho()

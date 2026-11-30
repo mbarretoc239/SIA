@@ -34,6 +34,7 @@ from core.settings import (
     listar_usuarios_cache,
 )
 from services.relatorio_5302.glosa_matcher import carregar_mapa_subglosas, carregar_mapa_procedimentos
+from services.relatorio_auditoria.slides import gerar_pptx
 from shared.ui import alerta_turso_indisponivel, estilizar_botoes_exclusao
 
 st.set_page_config(page_title="Configurações", page_icon=marca.ICONE, layout="wide")
@@ -92,6 +93,7 @@ if role in ["Admin", "Gestor"]:
     abas_definidas.append(("links_home", "Links Home"))
     abas_definidas.append(("tabelas_base", "Tabelas Base e Glosas"))
     abas_definidas.append(("importar_planilhas", "Importação de Planilhas"))
+    abas_definidas.append(("modelo_relatorio", "Modelo do Relatório"))
 
 if role == "Admin":
     abas_definidas.append(("debug_testes", "Debug/Testes"))
@@ -1310,6 +1312,26 @@ if "links_home" in abas_por_id:
                             st.rerun()
                         else:
                             st.error("Erro ao excluir.")
+
+# ==========================================
+# ABA: MODELO DO RELATÓRIO DE AUDITORIA (ADMIN/GESTOR)
+# ==========================================
+if "modelo_relatorio" in abas_por_id:
+    if aba_selecionada == abas_por_id["modelo_relatorio"]:
+        st.subheader("Modelo do relatório de auditoria")
+        st.caption("Arquivo com 3 slides: capa, fundo do achado e fechamento. Vale para todos e é guardado cifrado.")
+        envio_modelo = st.file_uploader("Novo modelo (.pptx)", type=["pptx"], key="modelo_relatorio_upload")
+        if st.button("Salvar modelo", type="primary", disabled=envio_modelo is None):
+            try:
+                gerar_pptx({}, [], envio_modelo.getvalue())  # recusa arquivo que não serve antes de gravar
+            except Exception as erro:
+                st.error(f"Este arquivo não serve de modelo: {erro}")
+            else:
+                if db.salvar_modelo_relatorio(envio_modelo.getvalue(), nome):
+                    st.session_state.pop("modelo_relatorio", None)  # a tela do relatório relê do banco
+                    st.success("Modelo atualizado.")
+                else:
+                    st.error("Não foi possível salvar o modelo.")
 
 # ==========================================
 # ABA: IMPORTAÇÃO DE PLANILHAS (ADMIN/GESTOR)
