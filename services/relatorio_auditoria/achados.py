@@ -1,5 +1,5 @@
 """Das glosas lidas na 5302 para os achados do relatório. Sem Streamlit e sem banco."""
-from services.relatorio_auditoria.frases import FIM_ABERTO, local_do_dente, montar_relato
+from services.relatorio_auditoria.frases import ABERTURAS, FIM_ABERTO, local_do_dente, montar_relato
 
 # Glosas que abrem achado sozinhas. A 480 fica de fora de propósito.
 GLOSAS_RELATORIO = {"46", "463", "450", "466"}
@@ -122,7 +122,8 @@ def tem_conteudo(achado: dict) -> bool:
 
 
 def _padrao(achado: dict) -> str:
-    return montar_relato(achado["guias"], achado.get("itens", {}), guias_da_mesma_imagem(achado))
+    return montar_relato(achado["guias"], achado.get("itens", {}), guias_da_mesma_imagem(achado),
+                         achado.get("variacao", 0))
 
 
 def atualizar_padrao(achado: dict) -> bool:
@@ -133,6 +134,19 @@ def atualizar_padrao(achado: dict) -> bool:
     if intocado:
         achado["relato"] = achado["relato_padrao"]
     return achado.get("relato") != antes
+
+
+def variar_aberturas(achados: list) -> None:
+    """Reveza a abertura do texto padrão conforme a posição do achado entre os que vão pro arquivo.
+    Relato escrito pelo auditor não muda."""
+    anteriores = 0
+    for achado in achados:
+        variacao = anteriores % len(ABERTURAS)
+        if achado.get("variacao", 0) != variacao:
+            achado["variacao"] = variacao
+            if atualizar_padrao(achado):
+                achado["revisao"] = achado.get("revisao", 0) + 1  # o campo do relato precisa refletir
+        anteriores += tem_conteudo(achado)
 
 
 def descrever_itens(linhas: list, itens: list) -> list:

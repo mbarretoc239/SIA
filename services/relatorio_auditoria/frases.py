@@ -27,8 +27,14 @@ A_COMPLETAR_PLURAL = {
     "466": "as imagens anexadas não conferem com o histórico do beneficiário",
 }
 FIM_ABERTO = "uma vez que"
-# da segunda constatação em diante, a abertura muda pra não repetir
-_ABERTURA, _CONTINUACAO = "Após análise, foi verificado que", "Também foi verificado que"
+_ABERTURA = "Após análise, foi verificado que"  # como as frases acima começam
+# Os achados se revezam entre estas aberturas, pra os slides não começarem todos iguais:
+# (pedido, constatação, segunda constatação em diante)
+ABERTURAS = (
+    ("Prestador, {onde}, solicitou {solicitado}.", _ABERTURA, "Também foi verificado que"),
+    ("{Onde}, o prestador solicitou {solicitado}.", "Na análise, constatou-se que", "Também se constatou que"),
+    ("Há, {onde}, solicitação de {solicitado}.", "A análise demonstrou que", "Também ficou demonstrado que"),
+)
 
 # notação FDI: permanentes 11-48, decíduos 51-85
 _DENTE = re.compile(r"[1-4][1-8]|[5-8][1-5]")
@@ -128,12 +134,13 @@ def _descrever_pedidos(guias: list, itens_por_guia: dict, ha_principal: bool) ->
     return trechos
 
 
-def montar_relato(guias: list, itens_por_guia: dict, outras_guias: list = ()) -> str:
+def montar_relato(guias: list, itens_por_guia: dict, outras_guias: list = (), variacao: int = 0) -> str:
     """`itens_por_guia`: {guia: [{"glosa", "procedimento", "locais": [str]}]}. Vazio se não houver itens."""
     itens = [item for guia in guias for item in itens_por_guia.get(guia, [])]
     if not itens:
         return ""
     ha_principal = any(i["procedimento"] and not _acessorio(i["procedimento"]) for i in itens)
+    pedido_inicial, abertura, continuacao = ABERTURAS[variacao % len(ABERTURAS)]
     pedidos = _descrever_pedidos(guias, itens_por_guia, ha_principal)
     partes = []
     if pedidos:
@@ -142,7 +149,7 @@ def montar_relato(guias: list, itens_por_guia: dict, outras_guias: list = ()) ->
         solicitado = pedidos[0] if len(pedidos) == 1 else (
             f"{f'{sep} '.join(pedidos[:-1])}{sep} além de {pedidos[-1]}")
         onde = "na guia citada" if len(guias) == 1 else "nas guias citadas"
-        partes.append(f"Prestador, {onde}, solicitou {solicitado}.")
+        partes.append(pedido_inicial.format(onde=onde, Onde=onde.capitalize(), solicitado=solicitado))
     glosas = {item["glosa"] for item in itens}
     outras = f" ({citar_guias(list(outras_guias))})" if outras_guias else ""
     ditas = glosas - {"463"} if "46" in glosas else glosas  # 46 e 463 dizem o mesmo: sai uma frase só
@@ -161,5 +168,5 @@ def montar_relato(guias: list, itens_por_guia: dict, outras_guias: list = ()) ->
         abertas.append(A_COMPLETAR_PLURAL[codigo] if len(glosados) > 1 else frase)
     if abertas:  # por último, pra o texto terminar onde o auditor continua
         constatacoes.append(f"{_ABERTURA} {_enumerar(abertas)}, {FIM_ABERTO}")
-    partes += constatacoes[:1] + [c.replace(_ABERTURA, _CONTINUACAO) for c in constatacoes[1:]]
+    partes += [c.replace(_ABERTURA, continuacao if n else abertura) for n, c in enumerate(constatacoes)]
     return " ".join(partes)

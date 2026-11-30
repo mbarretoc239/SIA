@@ -24,6 +24,7 @@ from services.relatorio_auditoria.achados import (
     separar,
     sugerir_achados,
     tem_conteudo,
+    variar_aberturas,
 )
 from services.relatorio_auditoria.componentes import imagens_coladas, marcar_imagem, registrar
 from services.relatorio_auditoria.documento import extrair_documento
@@ -295,6 +296,7 @@ col_lista, col_form = st.columns([2, 3], gap="large")
 with col_lista:
     _sincronizar_editor()
     achados = estado.ra_achados
+    variar_aberturas(achados)
     if achados:
         st.caption("Só vai pro arquivo o achado em que você mexer (relato, imagem ou campo da glosa). "
                    "Guias relacionadas aparecem juntas, com \"+\".")
