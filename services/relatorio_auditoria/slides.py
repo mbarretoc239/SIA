@@ -1,7 +1,8 @@
 """Monta o .pptx do relatório de auditoria sobre o modelo institucional. Sem Streamlit e sem banco.
 
 O modelo (capa, fundo do achado e fechamento) não vai pro repositório, que é público: traz dados dos
-responsáveis técnicos. Usa o arquivo local em assets/ quando existe; senão, a tela pede o envio.
+responsáveis técnicos. Fica cifrado no Supabase (tabela relatorio_modelo), enviado por um Admin;
+o arquivo local em assets/ é só reserva de desenvolvimento.
 
 Um achado é um dict:
     {"processo", "producao", "guias": [str], "relato": str, "link": str, "imagens": [imagem]}

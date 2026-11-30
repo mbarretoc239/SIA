@@ -122,6 +122,32 @@ def _sincronizar_editor():
         achado["revisao"] = achado.get("revisao", 0) + 1  # o campo do relato precisa refletir
 
 
+def _carregar_modelo():
+    """Modelo guardado no Supabase, lido uma vez por sessão. Sem ele, usa o arquivo local (desenvolvimento)."""
+    # sem o prefixo ra_: "Novo relatório" não precisa baixar de novo
+    if "modelo_relatorio" not in estado:
+        try:
+            dados = estado.db.carregar_modelo_relatorio()
+        except Exception as erro:
+            st.error(f"Não foi possível ler o modelo do relatório: {erro}")
+            return MODELO.read_bytes() if MODELO.exists() else None
+        estado.modelo_relatorio = dados or (MODELO.read_bytes() if MODELO.exists() else None)
+    return estado.modelo_relatorio
+
+
+def _trocar_modelo(dados: bytes):
+    try:
+        gerar_pptx({}, [], dados)  # recusa arquivo que não serve de modelo antes de gravar
+    except Exception as erro:
+        st.error(f"Este arquivo não serve de modelo: {erro}")
+        return
+    if not estado.db.salvar_modelo_relatorio(dados, estado.get("auditor_nome", "")):
+        st.error("Não foi possível salvar o modelo.")
+        return
+    estado.modelo_relatorio = dados
+    st.success("Modelo atualizado.")
+
+
 def _anexar_imagem(achado, nome, dados) -> bool:
     try:
         dados_img, _, _ = preparar_imagem(dados)
@@ -479,17 +505,16 @@ if incluidos:
     st.caption(f"{total_slides} slides: capa, {total_slides - 2} de achados e fechamento. "
                f"Primeiro título: {titulo_achado(incluidos[0])}")
 
-modelo = None
-if not MODELO.exists():
-    envio = st.file_uploader(
-        "Modelo do relatório (.pptx)", type=["pptx"], key="modelo_relatorio_upload",
-        help="Arquivo com a capa, o fundo do achado e o fechamento. Vale até recarregar a página.")
-    if envio:
-        estado.modelo_relatorio = envio.getvalue()  # sem o prefixo ra_: "Novo relatório" não apaga
-    modelo = estado.get("modelo_relatorio")
-    if not modelo:
-        st.warning("Envie o modelo do relatório para poder gerar o arquivo.")
-sem_modelo = not (modelo or MODELO.exists())
+modelo = _carregar_modelo()
+if estado.get("role_interno") == "Admin":
+    with st.expander("Trocar o modelo do relatório", expanded=modelo is None):
+        st.caption("Arquivo com 3 slides: capa, fundo do achado e fechamento. Vale para todos e é guardado cifrado.")
+        envio = st.file_uploader("Novo modelo (.pptx)", type=["pptx"], key="modelo_relatorio_upload")
+        if st.button("Salvar modelo", disabled=envio is None):
+            _trocar_modelo(envio.getvalue())
+if modelo is None:
+    st.warning("O modelo do relatório não foi encontrado. Peça a um Admin para enviá-lo.")
+sem_modelo = modelo is None
 
 # assinatura do conteúdo: depois de qualquer edição, o arquivo antigo some e precisa gerar de novo
 assinatura = hashlib.md5(repr((capa, hashlib.md5(modelo or b"").hexdigest(), [

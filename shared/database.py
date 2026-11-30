@@ -6,6 +6,7 @@ import time
 import bcrypt
 from datetime import datetime, timezone
 from cryptography.fernet import Fernet
+import base64
 
 # Dado bruto mensal (base_ia_guias, base_imagem_procedimentos) mora no Turso,
 # não no Supabase -- são as 2 maiores tabelas e não têm dado sensível (nunca
@@ -1408,6 +1409,28 @@ class DatabaseManager:
         """Carrega o dicionário de correção de textos de glosas do Supabase"""
         url = f"{self.supabase_url}/rest/v1/glosas_dicionario?select=texto_original,texto_corrigido"
         return {item["texto_original"].lower().strip(): item["texto_corrigido"] for item in self._get_paginado(url)}
+
+    # --- Modelo do relatório de auditoria ---
+    def salvar_modelo_relatorio(self, dados: bytes, usuario: str) -> bool:
+        """Grava (ou substitui) o .pptx modelo, cifrado -- ver migrations/relatorio_modelo.sql."""
+        url = f"{self.supabase_url}/rest/v1/relatorio_modelo?on_conflict=id"
+        headers = {**self.headers, "Prefer": "resolution=merge-duplicates,return=minimal"}
+        linha = {
+            "id": 1,
+            "payload_cifrado": self.criptografar(base64.b64encode(dados).decode("ascii")),
+            "importado_por": usuario or "",
+            "importado_em": datetime.now(timezone.utc).isoformat(),
+        }
+        return requests.post(url, headers=headers, json=linha).ok
+
+    def carregar_modelo_relatorio(self):
+        """Bytes do .pptx modelo, ou None se ainda não foi enviado. Chave errada ou dado adulterado
+        levantam exceção (não viram um arquivo quebrado)."""
+        url = f"{self.supabase_url}/rest/v1/relatorio_modelo?select=payload_cifrado&id=eq.1"
+        linhas = self._get_paginado(url)
+        if not linhas:
+            return None
+        return base64.b64decode(self.fernet.decrypt(linhas[0]["payload_cifrado"].encode("utf-8")))
 
     # --- Segurança e Hashing ---
     def criptografar(self, texto: str) -> str:
