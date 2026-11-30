@@ -41,10 +41,17 @@ _CORPO_LEGENDA = 14
 _ALTURA_MINIMA = 600000  # abaixo disso a figura fica ilegível, mesmo com legenda enorme
 _ALTURA_LINK = 300000
 _CONTROLE_XML = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f]")
+# apresentação corporativa: emoji colado num campo não vai pro slide (setas e sinais como ≥ ficam)
+_EMOJI = re.compile("[\U0001F000-\U0001FAFF\u2600-\u27BF\u2B00-\u2BFF\u23E9-\u23FA\u231A\u231B"
+                    "\ufe0f\u200d\u20e3\U000E0020-\U000E007F]+")
 
 
 def _limpar(texto) -> str:
-    return _CONTROLE_XML.sub("", str(texto or "")).strip()
+    texto = _CONTROLE_XML.sub("", str(texto or ""))
+    sem_emoji = _EMOJI.sub("", texto)
+    if sem_emoji != texto:
+        sem_emoji = re.sub(r"(?<=\S)  +", " ", re.sub(r" +(?=[.,;:)]|$)", "", sem_emoji, flags=re.M))
+    return sem_emoji.strip()
 
 
 def rotulo_documento(documento: str) -> str:

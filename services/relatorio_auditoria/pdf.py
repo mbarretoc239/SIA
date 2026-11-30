@@ -2,10 +2,14 @@
 
 Cobre o que o relatório usa: imagem (PNG, JPEG ou SVG, com recorte), caixa de texto com um estilo por
 parágrafo, retângulo de destaque e seta. Outro tipo de elemento, que só viria de um modelo novo, dá erro
-em vez de sumir calado. O texto sai em Helvetica, que tem as mesmas medidas da Arial.
+em vez de sumir calado. O texto sai em Liberation Sans, que tem as mesmas medidas da Arial; o que ela
+não tem vem da fonte reserva em assets/fontes.
 """
 import io
+from functools import lru_cache
+from pathlib import Path
 
+from fontTools.ttLib import TTFont
 from fpdf import FPDF
 from PIL import Image
 from pptx import Presentation
@@ -17,17 +21,37 @@ from pptx.oxml.ns import qn
 
 _ALINHAMENTO = {PP_ALIGN.CENTER: "C", PP_ALIGN.RIGHT: "R", PP_ALIGN.JUSTIFY: "J"}
 _PRETO = RGBColor(0, 0, 0)
-# fora do cp1252 (o alfabeto das fontes padrão do PDF) o que costuma aparecer em texto colado
-_TROCAS = str.maketrans({"≥": ">=", "≤": "<=", "→": "->", "←": "<-", "−": "-", "‐": "-", "‑": "-",
-                         "\t": "    ", "\x0b": "\n"})
+FONTES = Path(__file__).resolve().parents[2] / "assets" / "fontes"
+# (família, arquivo normal, arquivo negrito): a primeira é a do texto, as demais completam os símbolos
+_FAMILIAS = (("sans", "LiberationSans-Regular.ttf", "LiberationSans-Bold.ttf"),
+             ("simbolos", "DejaVuSans.ttf", "DejaVuSans-Bold.ttf"))
+_TROCAS = str.maketrans({"\t": "    ", "\x0b": "\n"})
 
 
 def _pt(emu) -> float:
     return emu / 12700
 
 
+@lru_cache(maxsize=1)
+def _desenhaveis() -> frozenset:
+    codigos = set()
+    for _, arquivo, _ in _FAMILIAS:
+        with TTFont(FONTES / arquivo) as fonte:
+            codigos |= set(fonte.getBestCmap())
+    return frozenset(codigos)
+
+
 def _texto_pdf(texto: str) -> str:
-    return texto.translate(_TROCAS).encode("cp1252", "replace").decode("cp1252")
+    """Caractere que nenhuma fonte desenha vira "?": sumir calado seria pior."""
+    tem = _desenhaveis()
+    return "".join(c if c == "\n" or ord(c) in tem else "?" for c in texto.translate(_TROCAS))
+
+
+def _carregar_fontes(pdf):
+    for familia, normal, negrito in _FAMILIAS:
+        pdf.add_font(familia, "", FONTES / normal)
+        pdf.add_font(familia, "B", FONTES / negrito)
+    pdf.set_fallback_fonts([familia for familia, _, _ in _FAMILIAS[1:]], exact_match=False)
 
 
 def _cor(formato) -> tuple:
@@ -74,7 +98,7 @@ def _texto(pdf, forma, x, y, w, h):
     largura = max(w - esquerda - direita, 1)
     blocos = []
     for texto, estilo, tamanho, cor, alinhamento, altura, link in _paragrafos(pdf, quadro):
-        pdf.set_font("helvetica", estilo, tamanho)
+        pdf.set_font("sans", estilo, tamanho)
         larg, esq = largura, x + esquerda
         if quadro.word_wrap is False:  # caixa sem quebra: cresce a partir do alinhamento
             larg = max(largura, pdf.get_string_width(texto) + 1)
@@ -91,7 +115,7 @@ def _texto(pdf, forma, x, y, w, h):
         topo = y + h - baixo - total
     for texto, estilo, tamanho, cor, alinhamento, altura, link, esq, larg, ocupa in blocos:
         if texto:
-            pdf.set_font("helvetica", estilo + ("U" if link else ""), tamanho)
+            pdf.set_font("sans", estilo + ("U" if link else ""), tamanho)
             pdf.set_text_color(*cor)
             pdf.set_xy(esq, topo)
             pdf.multi_cell(larg, altura, texto, align=alinhamento)
@@ -124,7 +148,7 @@ def pptx_para_pdf(dados: bytes) -> bytes:
     prs = Presentation(io.BytesIO(dados))
     pagina = (_pt(prs.slide_width), _pt(prs.slide_height))
     pdf = FPDF(unit="pt", format=pagina)
-    pdf.core_fonts_encoding = "windows-1252"
+    _carregar_fontes(pdf)
     pdf.set_auto_page_break(False)
     pdf.set_margin(0)
     pdf.c_margin = 0  # as margens da caixa vêm do próprio slide
