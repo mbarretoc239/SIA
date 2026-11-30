@@ -14,6 +14,7 @@ from services.relatorio_auditoria.achados import (
     atualizar_padrao,
     descrever_itens,
     guias_nao_citadas,
+    legenda_das_gtos,
     link_do_achado,
     pede_link,
     pede_outras_guias,
@@ -165,6 +166,12 @@ def _anexar_imagem(achado, nome, dados) -> bool:
         "legenda": "", "destaques": [], "zoom": None,
     })
     return True
+
+
+def _legendar_pelas_gtos(imagem: dict, chave: str):
+    imagem["gtos"] = estado[chave]
+    imagem["legenda"] = legenda_das_gtos(imagem["gtos"])
+    imagem["versao_legenda"] = imagem.get("versao_legenda", 0) + 1  # key nova: o campo mostra o texto novo
 
 
 def _evento_novo(numero) -> bool:
@@ -443,9 +450,17 @@ with col_form:
                 if evento and _evento_novo(evento["n"]):
                     aplicar_marca(imagem, evento)
                     st.rerun()
+                if pede_outras_guias(achado):
+                    gtos = list(dict.fromkeys(achado["guias"] + achado["outras_guias"]))
+                    chave_gtos = f"ra_gtos_{iid}_{'_'.join(gtos)}"  # lista nova, campo novo
+                    st.multiselect(
+                        "GTOs em que esta imagem aparece (preenche a legenda)", gtos,
+                        default=[g for g in imagem.get("gtos", []) if g in gtos], key=chave_gtos,
+                        placeholder="Escolha as GTOs", on_change=_legendar_pelas_gtos, args=(imagem, chave_gtos))
                 col_legenda, b1, b2 = st.columns([3, 1, 1], vertical_alignment="bottom")
                 imagem["legenda"] = col_legenda.text_input(
-                    f"Legenda da imagem {i + 1}", imagem["legenda"], key=f"ra_leg_{iid}")
+                    f"Legenda da imagem {i + 1}", imagem["legenda"],
+                    key=f"ra_leg_{iid}_{imagem.get('versao_legenda', 0)}")
                 if b1.button("Subir imagem", key=f"ra_sobe_{iid}", disabled=i == 0, use_container_width=True):
                     achado["imagens"].insert(i - 1, achado["imagens"].pop(i))
                     st.rerun()

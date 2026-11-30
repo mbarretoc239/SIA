@@ -92,6 +92,15 @@ def guias_da_mesma_imagem(achado: dict) -> list:
     return list(dict.fromkeys(relacionadas + achado.get("outras_guias", [])))
 
 
+def legenda_das_gtos(gtos: list) -> str:
+    """Legenda pronta de uma imagem repetida: em quais GTOs ela aparece."""
+    if not gtos:
+        return ""
+    if len(gtos) == 1:
+        return f"Presente na GTO {gtos[0]}"
+    return f"Presente nas GTOs {', '.join(gtos[:-1])} e {gtos[-1]}"
+
+
 def link_do_achado(achado: dict) -> str:
     return str(achado.get("link") or "").strip() if pede_link(achado) else ""
 

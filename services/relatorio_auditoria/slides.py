@@ -60,7 +60,8 @@ def titulo_achado(achado: dict) -> str:
 def texto_achado(achado: dict) -> str:
     guias = [g for g in (_limpar(g) for g in achado.get("guias") or []) if g]
     relato = _limpar(achado.get("relato"))
-    if not guias:
+    # o prefixo só entra se faltar alguma guia no texto: senão os números sairiam duas vezes
+    if not guias or all(re.search(rf"(?<!\d){re.escape(g)}(?!\d)", relato) for g in guias):
         return relato
     if len(guias) == 1:
         prefixo = f"Guia {guias[0]}"
