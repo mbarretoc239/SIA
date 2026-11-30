@@ -30,6 +30,7 @@ from services.relatorio_auditoria.achados import (
 from services.relatorio_auditoria.componentes import imagens_coladas, marcar_imagem, registrar
 from services.relatorio_auditoria.documento import extrair_documento
 from services.relatorio_auditoria.itens import ler_itens
+from services.relatorio_auditoria.pdf import pptx_para_pdf
 from services.relatorio_auditoria.slides import (
     MODELO,
     gerar_pptx,
@@ -253,7 +254,7 @@ col_titulo, col_novo = st.columns([5, 1], vertical_alignment="bottom")
 with col_titulo:
     st.title("Relatório de auditoria")
     st.caption(
-        "MVP. Envie a 5302, escreva o relato, anexe as imagens e baixe o PowerPoint. "
+        "MVP. Envie a 5302, escreva o relato, anexe as imagens e baixe o PowerPoint ou o PDF. "
         "Nada é salvo: recarregar a página apaga o relatório."
     )
 with col_novo:
@@ -561,17 +562,26 @@ assinatura = hashlib.md5(repr((capa, hashlib.md5(modelo or b"").hexdigest(), [
     for a in estado.ra_achados
 ])).encode("utf-8")).hexdigest()
 
-if st.button("Gerar PowerPoint", type="primary", disabled=sem_modelo or not incluidos or bool(bloqueios)):
+if st.button("Gerar relatório", type="primary", disabled=sem_modelo or not incluidos or bool(bloqueios)):
     try:
         with st.spinner("Montando os slides..."):
-            estado.ra_arquivo_gerado = (assinatura, gerar_pptx(capa, incluidos, modelo))
+            pptx = gerar_pptx(capa, incluidos, modelo)
+            estado.ra_arquivo_gerado = (assinatura, pptx, None)
+            estado.ra_arquivo_gerado = (assinatura, pptx, pptx_para_pdf(pptx))
     except Exception as erro:
+        # se só o PDF falhar, o .pptx continua disponível
         st.error(f"Não foi possível gerar o arquivo: {erro}")
 
 gerado = estado.get("ra_arquivo_gerado")
 if gerado and gerado[0] == assinatura and not bloqueios:
     nome_limpo = re.sub(r'[\\/:*?"<>|]+', " ", capa["prestador"]).strip() or "PRESTADOR"
-    st.download_button(
+    d1, d2, _ = st.columns([1, 1, 3])
+    d1.download_button(
         "Baixar .pptx", gerado[1], file_name=f"RELATÓRIO - {nome_limpo}.pptx",
-        mime="application/vnd.openxmlformats-officedocument.presentationml.presentation",
+        mime="application/vnd.openxmlformats-officedocument.presentationml.presentation", use_container_width=True,
     )
+    if gerado[2]:
+        d2.download_button(
+            "Baixar PDF", gerado[2], file_name=f"RELATÓRIO - {nome_limpo}.pdf", mime="application/pdf",
+            use_container_width=True,
+        )
