@@ -105,6 +105,9 @@ tests/test_farol_mensal_*.py
 # farol_offline.py (gera o JSON) continua versionado normalmente.
 ferramentas/
 
+# Modelo do relatório de auditoria: dados dos responsáveis técnicos, o repositório é público
+assets/modelo_relatorio_auditoria.pptx
+
 # imagens da marca (usadas em core/marca.py)
 !assets/*.png
 

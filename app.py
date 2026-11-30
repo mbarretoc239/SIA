@@ -5,6 +5,7 @@ from core.settings import (
     carregar_alinhamentos_pendentes_cache,
     carregar_meus_links_cache,
     contar_leituras_por_alinhamento_cache,
+    ROLES_RELATORIO_AUDITORIA,
 )
 from shared.database import DatabaseManager
 from shared.email_utils import enviar_reporte_bug, notificar_novo_cadastro, notificar_esqueci_senha, pode_notificar_esqueci_senha
@@ -376,6 +377,8 @@ else:
         paginas.append(st.Page("views/11_Fila_Operacional.py", title="Fila operacional"))
     if tem_acesso_modulo(permissoes, role, "relatorio_5302", usuario_id_atual, excecoes_acesso):
         paginas.append(st.Page("views/2_Relatorio_5302.py", title="Relatório 5302"))
+    if role in ROLES_RELATORIO_AUDITORIA:
+        paginas.append(st.Page("views/12_Relatorio_Auditoria.py", title="Relatório de Auditoria"))
     if tem_acesso_modulo(permissoes, role, "calculadora_glosa", usuario_id_atual, excecoes_acesso):
         paginas.append(st.Page("views/3_Calculadora.py", title="Percentual de Glosa"))
     if tem_acesso_modulo(permissoes, role, "producao", usuario_id_atual, excecoes_acesso):

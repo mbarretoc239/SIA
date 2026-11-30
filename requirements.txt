@@ -1,4 +1,4 @@
-streamlit>=1.35.0
+streamlit>=1.57.0
 # starlette 1.4.0 quebra o Streamlit 1.61.0 (GZipResponder.__init__() exige
 # thread_minimum_size, que o wrapper interno do Streamlit ainda nao passa).
 # Ver logs de deploy de 2026-08-05: app inteiro cai com 500 no health check.
@@ -12,6 +12,7 @@ Pillow>=10.0.0
 requests>=2.31.0
 openpyxl>=3.1.0
 python-docx>=1.1.0
+python-pptx>=1.0.0
 streamlit-cookies-controller>=0.0.2
 numpy>=1.26
 scipy>=1.11

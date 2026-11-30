@@ -55,6 +55,9 @@ NIVEL_HIERARQUIA = {
     "Admin": 4,
 }
 
+# Relatório de auditoria (MVP): liberado só pra estes roles até virar módulo em Permissões
+ROLES_RELATORIO_AUDITORIA = ("CISO", "Admin")
+
 # Roles sujeitos ao pop-up obrigatório "Estou Ciente"
 ROLES_CIENCIA_OBRIGATORIA = {"Contas", "Auditor", "CISO"}
 
