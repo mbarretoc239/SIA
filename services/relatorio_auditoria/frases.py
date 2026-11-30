@@ -1,33 +1,27 @@
 """Texto com que o relato de um achado já começa: o que foi solicitado, em que dente, e a frase da glosa."""
 import re
 
-# Frases por glosa (código como em achados.codigo_glosa), na ordem em que entram no texto. "{outras}" vira
-# as guias de outro beneficiário que o auditor informa. Glosa fora daqui começa só com o que foi solicitado.
-FRASES = {
-    "438.33": ("Após análise, foi verificado que as radiografias inicial e final anexadas evidenciam um padrão "
-               "de anatomia, radiopacidade e radiolucidez não usual."),
-    "438.32": "Após análise, foi verificado que as imagens anexadas aparentam ter sido obtidas da internet.",
-    "46": "Após análise, foi verificado que a mesma imagem consta no histórico de beneficiários distintos{outras}.",
-    "463": "Após análise, foi verificado que a imagem anexada consta no histórico de outro beneficiário{outras}.",
+_ABERTURA = "Após análise, foi verificado que"  # como as constatações abaixo começam
+# Glosas 438 (código como em achados.codigo_glosa): (achado com uma guia, com várias).
+FRASES_438 = {
+    "438.33": (f"{_ABERTURA} as radiografias inicial e final anexadas evidenciam um padrão de anatomia, "
+               "radiopacidade e radiolucidez não usual.",) * 2,
+    "438.32": (f"{_ABERTURA} a imagem anexada aparenta ter sido obtida da internet.",
+               f"{_ABERTURA} as imagens anexadas aparentam ter sido obtidas da internet."),
 }
-# com várias guias são várias imagens
-FRASES_PLURAL = {
-    "46": "Após análise, foi verificado que as mesmas imagens constam no histórico de beneficiários distintos{outras}.",
-    "463": "Após análise, foi verificado que as imagens anexadas constam no histórico de outro beneficiário{outras}.",
-}
+# 46 e 463 são o mesmo tipo e dizem a mesma coisa. "{outras}" vira as guias com a mesma imagem.
+GLOSAS_MESMA_IMAGEM = {"46", "463"}
+_TAMBEM = f"{_ABERTURA} a imagem anexada também consta no histórico de {{}}{{{{outras}}}}."
+_ENTRE_AS_GUIAS = f"{_ABERTURA} as mesmas imagens constam no histórico de beneficiários distintos{{outras}}."
 # procedimentos que acompanham o tratamento: só são citados se não houver outro
 _ACESSORIOS = ("fotografia", "consulta")
 # Nestas o auditor tem que terminar a justificativa: o texto acaba em FIM_ABERTO.
+# (sujeito no singular, no plural)
 A_COMPLETAR = {
-    "450": "o procedimento solicitado não confere com o histórico de atendimento do beneficiário",
-    "466": "a imagem anexada não confere com o histórico do beneficiário",
-}
-A_COMPLETAR_PLURAL = {
-    "450": "os procedimentos solicitados não conferem com o histórico de atendimento do beneficiário",
-    "466": "as imagens anexadas não conferem com o histórico do beneficiário",
+    "450": ("o procedimento solicitado", "os procedimentos solicitados"),
+    "466": ("a imagem anexada", "as imagens anexadas"),
 }
 FIM_ABERTO = "uma vez que"
-_ABERTURA = "Após análise, foi verificado que"  # como as frases acima começam
 # Os achados se revezam entre estas aberturas, pra os slides não começarem todos iguais:
 # (pedido, constatação, segunda constatação em diante)
 ABERTURAS = (
@@ -69,6 +63,7 @@ uniradicular:unirradicular
 """.split())
 # "supra-gengival" e "sub gengival" se escrevem juntos
 _PREFIXO_GENGIVAL = re.compile(r"\b(supra|sub)[- ](g)(?=engiva)", re.IGNORECASE)
+_PRE_FABRICADO = re.compile(r"\b(pr)[eé] +(?=fabricad)", re.IGNORECASE)
 
 
 def corrigir_grafia(texto: str) -> str:
@@ -85,7 +80,11 @@ def corrigir_grafia(texto: str) -> str:
         prefixo, g = achada.groups()
         return prefixo + (g if prefixo.isupper() else g.lower())
 
-    return re.sub(r"[^\W\d_]+", palavra, _PREFIXO_GENGIVAL.sub(junta, texto))
+    def com_hifen(achada) -> str:
+        return achada.group(1) + ("É-" if achada.group(1).isupper() else "é-")
+
+    texto = _PRE_FABRICADO.sub(com_hifen, _PREFIXO_GENGIVAL.sub(junta, texto))
+    return re.sub(r"[^\W\d_]+", palavra, texto)
 
 
 def _acessorio(procedimento: str) -> bool:
@@ -134,6 +133,30 @@ def _descrever_pedidos(guias: list, itens_por_guia: dict, ha_principal: bool) ->
     return trechos
 
 
+def _mesma_imagem(guias: list, outras_guias: list) -> str:
+    outras = f" ({citar_guias(outras_guias)})" if outras_guias else ""
+    if len(guias) > 1:
+        return _ENTRE_AS_GUIAS.format(outras=outras)
+    # a guia do achado já foi citada: a comparação é dela com as de fora
+    quem = "outros beneficiários" if len(outras_guias) > 1 else "outro beneficiário"
+    return _TAMBEM.format(quem).format(outras=outras)
+
+
+def _a_completar(codigos: list, guias: list, itens_por_guia: dict, ha_principal: bool) -> str:
+    sujeitos, plural = [], len(codigos) > 1
+    for codigo in codigos:
+        # 450 conta procedimentos glosados; 466, guias (cada uma com a sua imagem)
+        glosados = {(guia, i["procedimento"] if codigo == "450" else "", local)
+                    for guia in guias for i in itens_por_guia.get(guia, [])
+                    if i["glosa"] == codigo and not (ha_principal and _acessorio(i["procedimento"]))
+                    for local in (i["locais"] if codigo == "450" and i["locais"] else [""])}
+        sujeitos.append(A_COMPLETAR[codigo][len(glosados) > 1])
+        plural = plural or len(glosados) > 1
+    historico = "histórico de atendimento do beneficiário" if "450" in codigos else "histórico do beneficiário"
+    verbo = "não conferem" if plural else "não confere"
+    return f"{_ABERTURA} {_enumerar(sujeitos)} {verbo} com o {historico}, {FIM_ABERTO}"
+
+
 def montar_relato(guias: list, itens_por_guia: dict, outras_guias: list = (), variacao: int = 0) -> str:
     """`itens_por_guia`: {guia: [{"glosa", "procedimento", "locais": [str]}]}. Vazio se não houver itens."""
     itens = [item for guia in guias for item in itens_por_guia.get(guia, [])]
@@ -148,25 +171,18 @@ def montar_relato(guias: list, itens_por_guia: dict, outras_guias: list = (), va
         sep = ";" if any("," in pedido for pedido in pedidos) else ","
         solicitado = pedidos[0] if len(pedidos) == 1 else (
             f"{f'{sep} '.join(pedidos[:-1])}{sep} além de {pedidos[-1]}")
-        onde = "na guia citada" if len(guias) == 1 else "nas guias citadas"
+        # uma guia só vai pelo número: o slide não precisa de "Guia X –" na frente
+        onde = f"na guia {guias[0]}" if len(guias) == 1 else "nas guias citadas"
         partes.append(pedido_inicial.format(onde=onde, Onde=onde.capitalize(), solicitado=solicitado))
     glosas = {item["glosa"] for item in itens}
-    outras = f" ({citar_guias(list(outras_guias))})" if outras_guias else ""
-    ditas = glosas - {"463"} if "46" in glosas else glosas  # 46 e 463 dizem o mesmo: sai uma frase só
-    plural = FRASES_PLURAL if len(outras_guias) > 1 else {}
-    constatacoes = [plural.get(codigo, frase).format(outras=outras)
-                    for codigo, frase in FRASES.items() if codigo in ditas]
-    abertas = []
-    for codigo, frase in A_COMPLETAR.items():
-        if codigo not in glosas:
-            continue
-        # 450 conta procedimentos glosados; 466, guias (cada uma com a sua imagem)
-        glosados = {(guia, i["procedimento"] if codigo == "450" else "", local)
-                    for guia in guias for i in itens_por_guia.get(guia, [])
-                    if i["glosa"] == codigo and not (ha_principal and _acessorio(i["procedimento"]))
-                    for local in (i["locais"] if codigo == "450" and i["locais"] else [""])}
-        abertas.append(A_COMPLETAR_PLURAL[codigo] if len(glosados) > 1 else frase)
+    varias = len(guias) > 1
+    constatacoes = [frases[varias] for codigo, frases in FRASES_438.items() if codigo in glosas]
+    if glosas & GLOSAS_MESMA_IMAGEM:
+        constatacoes.append(_mesma_imagem(guias, list(outras_guias)))
+    abertas = [codigo for codigo in A_COMPLETAR if codigo in glosas]
     if abertas:  # por último, pra o texto terminar onde o auditor continua
-        constatacoes.append(f"{_ABERTURA} {_enumerar(abertas)}, {FIM_ABERTO}")
-    partes += [c.replace(_ABERTURA, continuacao if n else abertura) for n, c in enumerate(constatacoes)]
+        constatacoes.append(_a_completar(abertas, guias, itens_por_guia, ha_principal))
+    # da segunda em diante a abertura já diz "também": o da frase da imagem repetiria
+    partes += [c.replace(_ABERTURA, continuacao).replace(" também consta", " consta") if n
+               else c.replace(_ABERTURA, abertura) for n, c in enumerate(constatacoes)]
     return " ".join(partes)

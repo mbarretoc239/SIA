@@ -110,6 +110,8 @@ def _carregar_rascunho():
         return
     for chave, valor in valores.items():
         estado[chave] = valor
+    for achado in estado.ra_achados:
+        atualizar_padrao(achado)  # texto padrão que ninguém editou acompanha a redação atual
     estado.rascunho_usuario = usuario
     estado.rascunho_imagens = set(imagens)
     # None = não há nada no banco; "" = há, e ainda não foi comparado com a tela
