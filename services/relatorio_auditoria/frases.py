@@ -16,6 +16,8 @@ A_COMPLETAR = {
     "466": "a imagem anexada não confere com o histórico do beneficiário",
 }
 FIM_ABERTO = "uma vez que"
+# da segunda constatação em diante, a abertura muda pra não repetir
+_ABERTURA, _CONTINUACAO = "Após análise, foi verificado que", "Também foi verificado que"
 
 # notação FDI: permanentes 11-48, decíduos 51-85
 _DENTE = re.compile(r"[1-4][1-8]|[5-8][1-5]")
@@ -66,8 +68,10 @@ def montar_relato(guias: list, itens_por_guia: dict, outras_guias: list = ()) ->
         partes.append(f"Prestador {onde} solicitou {solicitado}.")
     glosas = {item["glosa"] for item in itens}
     outras = f" ({citar_guias(list(outras_guias))})" if outras_guias else ""
-    partes += [frase.format(outras=outras) for codigo, frase in FRASES.items() if codigo in glosas]
+    ditas = glosas - {"463"} if "46" in glosas else glosas  # 46 e 463 dizem o mesmo: sai uma frase só
+    constatacoes = [frase.format(outras=outras) for codigo, frase in FRASES.items() if codigo in ditas]
     abertas = [frase for codigo, frase in A_COMPLETAR.items() if codigo in glosas]
     if abertas:  # por último, pra o texto terminar onde o auditor continua
-        partes.append(f"Após análise, foi verificado que {_enumerar(abertas)}, {FIM_ABERTO}")
+        constatacoes.append(f"{_ABERTURA} {_enumerar(abertas)}, {FIM_ABERTO}")
+    partes += constatacoes[:1] + [c.replace(_ABERTURA, _CONTINUACAO) for c in constatacoes[1:]]
     return " ".join(partes)
