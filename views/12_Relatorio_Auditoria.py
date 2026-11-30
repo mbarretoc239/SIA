@@ -33,6 +33,7 @@ from services.relatorio_auditoria.slides import (
     gerar_pptx,
     paginas_do_achado,
     preparar_imagem,
+    textos_extras,
     rotulo_documento,
     titulo_achado,
 )
@@ -77,7 +78,7 @@ def _iniciar_estado():
 def _novo_achado(processo="", producao="", guias=None, referencias=None, itens=None):
     achado = {
         "id": uuid.uuid4().hex[:8], "processo": processo, "producao": producao, "guias": guias or [],
-        "relato": "", "relato_padrao": "", "link": "", "imagens": [], "outras_guias": [],
+        "relato": "", "relato_padrao": "", "link": "", "imagens": [], "outras_guias": [], "extras": [],
         "referencias": referencias or {}, "itens": itens or {},
     }
     atualizar_padrao(achado)
@@ -109,6 +110,10 @@ def _sincronizar_editor():
     for campo, chave in chaves.items():
         if chave in estado:
             achado[campo] = estado[chave]
+    for extra in achado.get("extras", []):
+        chave = f"ra_extra_{extra['id']}"
+        if chave in estado:
+            extra["texto"] = estado[chave]
     listas = {
         "guias": f"ra_guias_{aid}_{len(achado['guias'])}_{achado.get('revisao', 0)}",
         "outras_guias": f"ra_outrasg_{aid}_{achado.get('revisao', 0)}",
@@ -444,6 +449,20 @@ with col_form:
                     achado["imagens"].pop(i)
                     st.rerun()
 
+        extras = achado.setdefault("extras", [])
+        for i, extra in enumerate(extras):
+            e1, e2 = st.columns([4, 1], vertical_alignment="bottom")
+            extra["texto"] = e1.text_area(
+                f"Slide complementar {i + 1}", extra["texto"], height=100, key=f"ra_extra_{extra['id']}",
+                placeholder="O que mais precisa ser dito sobre este achado")
+            if e2.button("Remover slide", key=f"ra_rem_extra_{extra['id']}", use_container_width=True):
+                extras.pop(i)
+                st.rerun()
+        if st.button("Adicionar slide complementar", key=f"ra_add_extra_{aid}",
+                     help="Slide só de texto, logo depois dos slides deste achado."):
+            extras.append({"id": uuid.uuid4().hex[:8], "texto": ""})
+            st.rerun()
+
         st.divider()
         a1, a2, a3 = st.columns(3)
         if a1.button("Subir", key=f"ra_up_{aid}", disabled=posicao == 0, use_container_width=True):
@@ -500,7 +519,7 @@ if em_branco:
     st.info(f"{em_branco} achado(s) sem alteração (texto padrão, sem imagem) ficam fora do arquivo.")
 if bloqueios:
     st.error("Falta preencher antes de gerar:\n\n" + "\n".join(f"- {b}" for b in bloqueios))
-total_slides = 2 + sum(len(paginas_do_achado(a)) for a in incluidos)
+total_slides = 2 + sum(len(paginas_do_achado(a)) + len(textos_extras(a)) for a in incluidos)
 if incluidos:
     st.caption(f"{total_slides} slides: capa, {total_slides - 2} de achados e fechamento. "
                f"Primeiro título: {titulo_achado(incluidos[0])}")

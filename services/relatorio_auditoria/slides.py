@@ -5,7 +5,8 @@ responsáveis técnicos. Fica cifrado no Supabase (tabela relatorio_modelo), env
 o arquivo local em assets/ é só reserva de desenvolvimento.
 
 Um achado é um dict:
-    {"processo", "producao", "guias": [str], "relato": str, "link": str, "imagens": [imagem]}
+    {"processo", "producao", "guias": [str], "relato": str, "link": str, "imagens": [imagem],
+     "extras": [{"texto": str}]}   # slides complementares, só de texto, depois dos do achado
 Uma imagem é um dict:
     {"dados": bytes, "legenda": str, "destaques": [caixa], "zoom": caixa | None}
 Uma caixa é (x0, y0, x1, y1) em fração da imagem (0 a 1).
@@ -36,7 +37,8 @@ _LARGURA = 12192000 - 2 * _MARGEM
 _TOPO_TEXTO = 775000
 _FUNDO = 6500000         # começo da faixa azul do rodapé
 _FOLGA = 180000
-_ALTURA_LEGENDA = 420000
+_CORPO_LEGENDA = 14
+_ALTURA_MINIMA = 600000  # abaixo disso a figura fica ilegível, mesmo com legenda enorme
 _ALTURA_LINK = 300000
 _CONTROLE_XML = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f]")
 
@@ -134,6 +136,22 @@ def _altura_texto(texto: str, tamanho: int, entrelinha: float) -> int:
     return int(linhas * tamanho * 1.2 * entrelinha * 12700) + 100000
 
 
+def _altura_legenda(texto: str, largura: int) -> int:
+    """Altura que a legenda ocupa quebrada na largura da figura. Folga de propósito: o PowerPoint quebra
+    por palavra, e errar pra menos joga o texto em cima do rodapé."""
+    if not texto:
+        return 0
+    por_linha = max(1, int((largura / 12700 - 14.4) / (_CORPO_LEGENDA * 0.55)))  # 14,4 pt = margens da caixa
+    linhas = 0
+    for paragrafo in texto.split("\n"):
+        linhas, ocupado = linhas + 1, 0
+        for palavra in paragrafo.split():
+            if ocupado and ocupado + 1 + len(palavra) > por_linha:
+                linhas, ocupado = linhas + 1, 0
+            ocupado += len(palavra) + (1 if ocupado else 0)
+    return int(linhas * _CORPO_LEGENDA * 1.2 * 12700) + 100000
+
+
 def _caber(larg_px, alt_px, larg_max, alt_max):
     escala = min(larg_max / larg_px, alt_max / alt_px)
     return int(larg_px * escala), int(alt_px * escala)
@@ -147,14 +165,8 @@ def _contorno(slide, x, y, w, h):
     forma.shadow.inherit = False
 
 
-def _desenhar_imagens(slide, imagens, topo, fundo):
-    if not imagens:
-        return
-    quadros = sum(2 if i.get("zoom") else 1 for i in imagens)
-    largura_quadro = (_LARGURA - _FOLGA * (quadros - 1)) // quadros
-    tem_legenda = any(_limpar(i.get("legenda")) for i in imagens)
-    altura_max = fundo - topo - (_ALTURA_LEGENDA if tem_legenda else 0)
-
+def _dimensionar(imagens, largura_quadro, altura_max):
+    """Tamanho de cada figura (e do seu zoom) e a largura total ocupada."""
     prontas = []
     for imagem in imagens:
         dados, wpx, hpx = preparar_imagem(imagem["dados"])
@@ -175,6 +187,29 @@ def _desenhar_imagens(slide, imagens, topo, fundo):
         prontas = [(i, d, int(pw * fator), int(ph * fator), int(zw * fator), int(zh * fator))
                    for i, d, pw, ph, zw, zh in prontas]
         total = _LARGURA
+    return prontas, total
+
+
+def _desenhar_imagens(slide, imagens, topo, fundo):
+    if not imagens:
+        return
+    quadros = sum(2 if i.get("zoom") else 1 for i in imagens)
+    largura_quadro = (_LARGURA - _FOLGA * (quadros - 1)) // quadros
+    folga_zoom = _FOLGA * 3
+
+    # a altura da legenda depende da largura da figura, que depende da altura que sobra: ajusta em voltas
+    reserva = 0
+    while True:
+        altura_max = max(fundo - topo - reserva, _ALTURA_MINIMA)
+        prontas, total = _dimensionar(imagens, largura_quadro, altura_max)
+        precisa = max(_altura_legenda(_limpar(imagem.get("legenda")), pw + (zw + folga_zoom if zw else 0))
+                      for imagem, _, pw, _, zw, _ in prontas)
+        if precisa <= reserva:
+            break
+        if altura_max == _ALTURA_MINIMA:
+            reserva = precisa
+            break
+        reserva = precisa
 
     x = _MARGEM + (_LARGURA - total) // 2
     for imagem, dados, pw, ph, zw, zh in prontas:
@@ -204,7 +239,7 @@ def _desenhar_imagens(slide, imagens, topo, fundo):
             largura_grupo = pw + folga_zoom + zw
         legenda = _limpar(imagem.get("legenda"))
         if legenda:
-            _caixa_texto(slide, x, topo + altura_max, largura_grupo, _ALTURA_LEGENDA, legenda, 14,
+            _caixa_texto(slide, x, topo + altura_max, largura_grupo, reserva, legenda, _CORPO_LEGENDA,
                          cor=PRETO, alinhamento=PP_ALIGN.CENTER)
         x += largura_grupo + _FOLGA
 
@@ -243,6 +278,18 @@ def _preencher_capa(slide, capa: dict):
         _caixa_texto(slide, 39600, 6245000, 12110000, 460000, mes, 24, alinhamento=PP_ALIGN.CENTER, negrito=True)
 
 
+def textos_extras(achado: dict) -> list:
+    return [t for t in (_limpar(e.get("texto")) for e in achado.get("extras") or []) if t]
+
+
+def _slide_complementar(prs, modelo, achado, texto):
+    slide = _clonar_fundo(prs, modelo)
+    _caixa_texto(slide, 337000, 187000, 11000000, 585000, titulo_achado(achado), 30)
+    _caixa_texto(slide, _MARGEM, _TOPO_TEXTO, _LARGURA, _FUNDO - _TOPO_TEXTO, texto,
+                 20 if len(texto) <= 600 else 16, cor=PRETO, alinhamento=PP_ALIGN.CENTER,
+                 entrelinha=1.5 if len(texto) <= 350 else 1.15, ancora=MSO_ANCHOR.MIDDLE)
+
+
 def gerar_pptx(capa: dict, achados: list, modelo: bytes = None) -> bytes:
     prs = Presentation(io.BytesIO(modelo) if modelo else str(MODELO))
     if len(prs.slides) != 3:
@@ -276,6 +323,9 @@ def gerar_pptx(capa: dict, achados: list, modelo: bytes = None) -> bytes:
                 endereco = link if link.lower().startswith(("http://", "https://")) else None
                 _caixa_texto(slide, _MARGEM, fundo, _LARGURA, _ALTURA_LINK, link, 12,
                              alinhamento=PP_ALIGN.CENTER, link=endereco)
+
+        for extra in textos_extras(achado):
+            _slide_complementar(prs, slide_modelo, achado, extra)
 
     # o slide de fundo era só molde; o fechamento vai pro fim
     lista = prs.slides._sldIdLst

@@ -108,7 +108,8 @@ def guias_nao_citadas(achado: dict) -> list:
 
 def tem_conteudo(achado: dict) -> bool:
     """Só vai pro arquivo o achado em que o auditor mexeu: relato editado, imagem, link ou outras guias."""
-    return bool(relato_editado(achado) or achado.get("imagens") or link_do_achado(achado)
+    extras = any(str(e.get("texto") or "").strip() for e in achado.get("extras", []))
+    return bool(relato_editado(achado) or achado.get("imagens") or link_do_achado(achado) or extras
                 or (pede_outras_guias(achado) and achado.get("outras_guias")))
 
 
@@ -156,6 +157,7 @@ def relacionar(destino: dict, outro: dict) -> None:
     destino["relato_padrao"] = _padrao(destino)
     destino["relato"] = "\n".join(escritos) if escritos else destino["relato_padrao"]
     destino["imagens"] += outro["imagens"]
+    destino["extras"] = destino.get("extras", []) + outro.get("extras", [])
     destino["link"] = destino["link"] or outro["link"]
     destino["imagens_separadas"] = bool(destino.get("imagens_separadas") or outro.get("imagens_separadas"))
 
