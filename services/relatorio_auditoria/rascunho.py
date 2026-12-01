@@ -23,6 +23,11 @@ def serializar(estado, campos_capa) -> tuple:
     return json.dumps(dados, ensure_ascii=False, default=_para_json), imagens
 
 
+def ids_das_imagens(texto: str) -> list:
+    """Imagens que o rascunho usa -- só essas precisam ser baixadas."""
+    return [i["id"] for a in json.loads(texto)["ra_achados"] for i in a["imagens"]]
+
+
 def restaurar(texto: str, imagens: dict) -> tuple:
     """(valores a pôr no estado, quantas imagens não foram encontradas)."""
     dados = json.loads(texto)
