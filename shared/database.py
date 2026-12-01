@@ -1743,8 +1743,9 @@ class DatabaseManager:
     def carregar_textos_prestador(self):
         return self._get_paginado(f"{self.supabase_url}/rest/v1/textos_prestadores?select=*")
         
-    def inserir_texto_prestador(self, titulo, glosas_relacionadas, texto, updated_by, sub_glosas_relacionadas="", procedimentos_relacionados=""):
-        url = f"{self.supabase_url}/rest/v1/textos_prestadores"
+    def _dados_texto_prestador(self, titulo, glosas_relacionadas, texto, updated_by,
+                               sub_glosas_relacionadas, procedimentos_relacionados,
+                               desvio_curto, orientacao_curta) -> dict:
         data = {
             "titulo": titulo,
             "glosas_relacionadas": glosas_relacionadas,
@@ -1753,19 +1754,24 @@ class DatabaseManager:
             "sub_glosas_relacionadas": sub_glosas_relacionadas,
             "procedimentos_relacionados": procedimentos_relacionados
         }
+        # versão curta (mensagem com várias glosas): só vai quando informada, pra não apagar nada
+        if desvio_curto is not None:
+            data["desvio_curto"] = desvio_curto
+        if orientacao_curta is not None:
+            data["orientacao_curta"] = orientacao_curta
+        return data
+
+    def inserir_texto_prestador(self, titulo, glosas_relacionadas, texto, updated_by, sub_glosas_relacionadas="", procedimentos_relacionados="", desvio_curto=None, orientacao_curta=None):
+        url = f"{self.supabase_url}/rest/v1/textos_prestadores"
+        data = self._dados_texto_prestador(titulo, glosas_relacionadas, texto, updated_by, sub_glosas_relacionadas,
+                                           procedimentos_relacionados, desvio_curto, orientacao_curta)
         response = requests.post(url, headers=self.headers, json=data)
         return response.status_code in [200, 201]
 
-    def atualizar_texto_prestador(self, msg_id, titulo, glosas_relacionadas, texto, updated_by, sub_glosas_relacionadas="", procedimentos_relacionados=""):
+    def atualizar_texto_prestador(self, msg_id, titulo, glosas_relacionadas, texto, updated_by, sub_glosas_relacionadas="", procedimentos_relacionados="", desvio_curto=None, orientacao_curta=None):
         url = f"{self.supabase_url}/rest/v1/textos_prestadores?id=eq.{msg_id}"
-        data = {
-            "titulo": titulo,
-            "glosas_relacionadas": glosas_relacionadas,
-            "texto": texto,
-            "updated_by": updated_by,
-            "sub_glosas_relacionadas": sub_glosas_relacionadas,
-            "procedimentos_relacionados": procedimentos_relacionados
-        }
+        data = self._dados_texto_prestador(titulo, glosas_relacionadas, texto, updated_by, sub_glosas_relacionadas,
+                                           procedimentos_relacionados, desvio_curto, orientacao_curta)
         response = requests.patch(url, headers=self.headers, json=data)
         return response.status_code in [200, 204]
 

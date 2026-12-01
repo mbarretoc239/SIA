@@ -739,7 +739,14 @@ if "textos_prestadores" in abas_por_id:
                     )
                     label_to_valor_sub = {lbl: val for val, lbl in opcoes_sub}
                     valor_to_label_sub = {val: lbl for val, lbl in opcoes_sub}
-                    default_sub_vals = [v.strip() for v in str(t_alvo.get("sub_glosas_relacionadas", "")).split(',') if v.strip()]
+                    # O catálogo importado guarda só o número da sub-glosa ("5"); as opções levam o
+                    # código da glosa na frente ("476.5"). Sem completar, o filtro salvo sumia da tela
+                    # e salvar apagava a restrição.
+                    default_sub_vals = []
+                    for v in str(t_alvo.get("sub_glosas_relacionadas") or "").split(','):
+                        v = v.strip()
+                        if v:
+                            default_sub_vals += [v] if "." in v else [f"{cod}.{v}" for cod in glosa_codes]
                     default_sub_labels = [valor_to_label_sub[v] for v in default_sub_vals if v in valor_to_label_sub]
 
                     f_sub_labels = st.multiselect(
@@ -767,6 +774,12 @@ if "textos_prestadores" in abas_por_id:
 
                 st.markdown("Use `{guia}` para a frase que exibe as guias, `{glosas}` para as descrições e `{procedimentos}` para os códigos.")
                 f_txt = st.text_area("Texto Padrão ao Prestador", value=t_alvo["texto"], height=100)
+                st.markdown("**Mensagem com várias glosas** (o texto padrão acima vai inteiro quando é a única glosa do processo)")
+                f_desvio = st.text_input("Desvio (frase curta do problema)", value=t_alvo.get("desvio_curto") or "")
+                f_orient = st.text_input(
+                    "Orientação (opcional)", value=t_alvo.get("orientacao_curta") or "",
+                    help="Só quando o desvio não se explica sozinho. Entradas com a mesma orientação viram um item só."
+                )
                     
                 b1, b2, b3 = st.columns([2, 2, 8])
                 if b1.button("Salvar", type="primary", use_container_width=True, key="btn_salvar_txt"):
@@ -774,7 +787,7 @@ if "textos_prestadores" in abas_por_id:
                         f_sub = ",".join(label_to_valor_sub[lbl] for lbl in f_sub_labels)
                         f_proc = ",".join(label_to_valor_proc[lbl] for lbl in f_proc_labels)
                         if em_edicao == "NOVO":
-                            if db.inserir_texto_prestador(f_tit, f_glo, f_txt, nome, f_sub, f_proc):
+                            if db.inserir_texto_prestador(f_tit, f_glo, f_txt, nome, f_sub, f_proc, f_desvio.strip(), f_orient.strip()):
                                 carregar_textos_prestador_cache.clear()
                                 _flash("Texto cadastrado com sucesso!")
                                 st.session_state["texto_em_edicao"] = None
@@ -782,7 +795,7 @@ if "textos_prestadores" in abas_por_id:
                             else:
                                 st.error("Erro ao salvar no banco.")
                         else:
-                            if db.atualizar_texto_prestador(t_alvo['id'], f_tit, f_glo, f_txt, nome, f_sub, f_proc):
+                            if db.atualizar_texto_prestador(t_alvo['id'], f_tit, f_glo, f_txt, nome, f_sub, f_proc, f_desvio.strip(), f_orient.strip()):
                                 carregar_textos_prestador_cache.clear()
                                 _flash("Texto atualizado com sucesso!")
                                 st.session_state["texto_em_edicao"] = None

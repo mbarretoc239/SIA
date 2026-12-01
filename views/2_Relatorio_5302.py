@@ -12,7 +12,8 @@ from core.settings import (
 )
 from shared.database import DatabaseManager
 from services.relatorio_5302.parser_strategy import processar_csv, processar_pdf
-from services.relatorio_5302.text_engine import gerar_texto, mixar_textos_inteligente
+from services.relatorio_5302.mensagem_prestador import entradas_da_mensagem, linhas_da_tabela, montar_mensagem
+from services.relatorio_5302.text_engine import gerar_texto
 from shared.ai_utils import melhorar_texto_com_ia
 
 st.set_page_config(page_title="Relatório 5302", page_icon=marca.ICONE, layout="wide")
@@ -499,61 +500,21 @@ if pdf_file is not None:
                 if _role == "Admin":
                     st.markdown("### Texto de orientação ao Prestador")
                     if "Nenhuma glosa" not in texto_gerado:
-                        glosas_presentes = set(df_final['Glosa'].unique())
-
-                        sub_glosas_presentes = set()
-                        for _, row in df_final.iterrows():
-                            sub_cod = str(row.get('Cód. Sub-Glosa', '') or '').strip()
-                            if sub_cod:
-                                sub_glosas_presentes.add(f"{row['Glosa']}.{sub_cod}")
-
-                        procedimentos_presentes = set(str(p) for p in df_final['Cód. Procedimento'].unique())
-
                         from core.settings import carregar_textos_prestador_cache
 
-                        textos_db = carregar_textos_prestador_cache()
+                        # Uma glosa: texto padrão inteiro. Várias: mensagem curta (ver
+                        # services/relatorio_5302/mensagem_prestador.py). Fraude nunca entra.
+                        mensagem_pronta = montar_mensagem(entradas_da_mensagem(
+                            carregar_textos_prestador_cache(), linhas_da_tabela(df_final)))
 
-                        candidatos = []
-                        for txt in textos_db:
-                            glosas_relacionadas = set([g.strip() for g in str(txt.get('glosas_relacionadas', '')).split(',') if g.strip()])
-                            glosas_cobertas = glosas_relacionadas & glosas_presentes
-                            if not glosas_cobertas:
-                                continue
-
-                            sub_glosas_relacionadas = set([s.strip() for s in str(txt.get('sub_glosas_relacionadas') or '').split(',') if s.strip()])
-                            if sub_glosas_relacionadas and not (sub_glosas_relacionadas & sub_glosas_presentes):
-                                continue
-
-                            procedimentos_relacionados = set([p.strip() for p in str(txt.get('procedimentos_relacionados') or '').split(',') if p.strip()])
-                            if procedimentos_relacionados and not (procedimentos_relacionados & procedimentos_presentes):
-                                continue
-
-                            is_especifico = bool(sub_glosas_relacionadas) or bool(procedimentos_relacionados)
-                            candidatos.append((txt.get('texto', '').strip(), glosas_cobertas, is_especifico))
-
-                        # Glosas já atendidas por algum texto específico (sub-glosa/procedimento)
-                        glosas_com_especifico = set()
-                        for _, glosas_cobertas, is_especifico in candidatos:
-                            if is_especifico:
-                                glosas_com_especifico |= glosas_cobertas
-
-                        # Textos gerais só entram se cobrirem alguma glosa sem texto específico
-                        textos_sugeridos = [
-                            texto for texto, glosas_cobertas, is_especifico in candidatos
-                            if is_especifico or not glosas_cobertas.issubset(glosas_com_especifico)
-                        ]
-                    
-                        if textos_sugeridos:
+                        if mensagem_pronta:
                             # Key versionada pelo arquivo + filtro + conteúdo de
                             # df_final (mesmo hash_df_final do Texto Final acima --
-                            # é a mesma fonte, glosas_presentes vem de df_final).
-                            # O comentário antigo aqui dizia que só arquivo+filtro
-                            # mudavam textos_sugeridos, mas isso está errado:
-                            # marcar/desmarcar uma linha muda glosas_presentes e
-                            # portanto textos_sugeridos, sem mudar nem arquivo nem
-                            # filtro -- o texto sugerido ficava preso na seleção
-                            # antiga. Edições manuais e melhorias via IA continuam
-                            # preservadas entre reruns da mesma combinação+conteúdo.
+                            # é a mesma fonte da mensagem). Marcar/desmarcar uma linha
+                            # muda a mensagem sem mudar nem arquivo nem filtro; sem o
+                            # hash, o texto ficava preso na seleção antiga. Edições
+                            # manuais e melhorias via IA continuam preservadas entre
+                            # reruns da mesma combinação+conteúdo.
                             key_texto_mix = f"texto_mix_v_{pdf_file.name}_{opcao_filtro}_{hash_df_final}"
                             key_mix_pendente = f"{key_texto_mix}_pendente"
                             key_mix_anterior = f"{key_texto_mix}_anterior"
@@ -566,7 +527,7 @@ if pdf_file is not None:
                             if key_mix_pendente in st.session_state:
                                 st.session_state[key_texto_mix] = st.session_state.pop(key_mix_pendente)
                             elif key_texto_mix not in st.session_state:
-                                st.session_state[key_texto_mix] = mixar_textos_inteligente(textos_sugeridos)
+                                st.session_state[key_texto_mix] = mensagem_pronta
 
                             LABEL_TEXTO_MIX = "Mensagem Combinada (Copie e cole):"
                             st.text_area(LABEL_TEXTO_MIX, height=150, key=key_texto_mix)
