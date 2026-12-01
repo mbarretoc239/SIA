@@ -1474,8 +1474,19 @@ class DatabaseManager:
         texto = self.fernet.decrypt(linhas[0]["payload_cifrado"].encode("utf-8")).decode("utf-8")
         return texto, linhas[0]["atualizado_em"]
 
-    def carregar_imagens_rascunho(self, usuario: str) -> dict:
+    def listar_ids_imagens_rascunho(self, usuario: str) -> list:
+        """Só os ids, sem o conteúdo (barato)."""
         url = self._rascunho_url("relatorio_rascunho_imagem", usuario)
+        linhas = self._get_paginado(url + "&select=imagem_id&order=imagem_id", headers=self._admin_headers())
+        return [linha["imagem_id"] for linha in linhas]
+
+    def carregar_imagens_rascunho(self, usuario: str, ids: list = None) -> dict:
+        """{id: bytes}. Passe `ids` para baixar só essas (ver services/relatorio_auditoria/cache_imagens.py)."""
+        url = self._rascunho_url("relatorio_rascunho_imagem", usuario)
+        if ids is not None:
+            if not ids:
+                return {}
+            url += "&imagem_id=in.(" + ",".join(quote(i, safe="") for i in ids) + ")"
         linhas = self._get_paginado(url + "&select=imagem_id,payload_cifrado&order=imagem_id",
                                     headers=self._admin_headers())
         return {

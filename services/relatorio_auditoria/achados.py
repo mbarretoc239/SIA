@@ -46,6 +46,21 @@ def sugerir_achados(glosas: list) -> list:
     return sugestoes
 
 
+def _e_grave(achado: dict) -> bool:
+    graves = GLOSAS_RELATORIO | {f"438.{s}" for s in SUBGLOSAS_438}
+    return bool(glosas_do_achado(achado) & graves)
+
+
+def incluir_achado(achados: list, novo: dict) -> None:
+    """Põe `novo` na lista. Glosa técnica ou administrativa entra antes do primeiro achado com glosa
+    de GLOSAS_RELATORIO/438.32/33: o credenciamento pede que a reunião com o prestador não comece
+    por elas. Achado sem glosa (criado à mão) vai pro fim. A ordem ainda pode ser mudada na tela."""
+    posicao = len(achados)
+    if glosas_do_achado(novo) and not _e_grave(novo):
+        posicao = next((i for i, a in enumerate(achados) if _e_grave(a)), posicao)
+    achados.insert(posicao, novo)
+
+
 def aplicar_marca(imagem: dict, evento: dict) -> None:
     """Aplica na imagem o que o auditor fez no editor: marcar (destaque ou zoom), remover ou limpar."""
     tipo = evento.get("tipo")

@@ -14,6 +14,7 @@ from services.relatorio_auditoria.achados import (
     atualizar_padrao,
     descrever_itens,
     guias_nao_citadas,
+    incluir_achado,
     legenda_das_gtos,
     link_do_achado,
     pede_link,
@@ -27,11 +28,13 @@ from services.relatorio_auditoria.achados import (
     tem_conteudo,
     variar_aberturas,
 )
+from services.relatorio_auditoria.cache_imagens import cache_de_imagens, imagens_do_rascunho
 from services.relatorio_auditoria.componentes import imagens_coladas, marcar_imagem, registrar
 from services.relatorio_auditoria.documento import extrair_documento
+from services.relatorio_auditoria.imagens import transformar_imagem
 from services.relatorio_auditoria.itens import ler_itens
 from services.relatorio_auditoria.pdf import pptx_para_pdf
-from services.relatorio_auditoria.rascunho import restaurar, serializar
+from services.relatorio_auditoria.rascunho import ids_das_imagens, restaurar, serializar
 from services.relatorio_auditoria.slides import (
     MODELO,
     gerar_pptx,
@@ -73,6 +76,7 @@ def _limpar_estado():
 
 def _apagar_rascunho():
     estado.db.apagar_rascunho_relatorio(_usuario())
+    cache_de_imagens().esquecer(_usuario())
     estado.rascunho_assinatura, estado.rascunho_imagens = None, set()
 
 
@@ -103,7 +107,11 @@ def _carregar_rascunho():
         return
     try:
         salvo = estado.db.carregar_rascunho_relatorio(usuario)
-        imagens = estado.db.carregar_imagens_rascunho(usuario) if salvo else {}
+        gravadas, imagens = [], {}
+        if salvo:
+            gravadas = estado.db.listar_ids_imagens_rascunho(usuario)
+            usadas = [i for i in ids_das_imagens(salvo[0]) if i in set(gravadas)]
+            imagens = imagens_do_rascunho(estado.db, usuario, usadas, cache_de_imagens())
         valores, perdidas = restaurar(salvo[0], imagens) if salvo else ({}, 0)
     except Exception as erro:
         st.warning(f"{aviso} ({erro})")
@@ -113,7 +121,7 @@ def _carregar_rascunho():
     for achado in estado.ra_achados:
         atualizar_padrao(achado)  # texto padrão que ninguém editou acompanha a redação atual
     estado.rascunho_usuario = usuario
-    estado.rascunho_imagens = set(imagens)
+    estado.rascunho_imagens = set(gravadas)  # inclui as órfãs, que o próximo salvamento apaga
     # None = não há nada no banco; "" = há, e ainda não foi comparado com a tela
     estado.rascunho_assinatura = "" if salvo else None
     if salvo:
@@ -139,9 +147,11 @@ def _salvar_rascunho():
         estado.db.salvar_rascunho_relatorio(usuario, texto)
         for imagem_id in set(imagens) - estado.rascunho_imagens:
             estado.db.salvar_imagem_rascunho(usuario, imagem_id, imagens[imagem_id])
+            cache_de_imagens().guardar(usuario, imagem_id, imagens[imagem_id])  # já está aqui: não baixar
             estado.rascunho_imagens.add(imagem_id)
         for imagem_id in estado.rascunho_imagens - set(imagens):
             estado.db.apagar_imagem_rascunho(usuario, imagem_id)
+            cache_de_imagens().esquecer(usuario, imagem_id)
             estado.rascunho_imagens.discard(imagem_id)
         estado.rascunho_assinatura = assinatura
     except Exception as erro:
@@ -199,6 +209,11 @@ def _sincronizar_editor():
         chave = f"ra_extra_{extra['id']}"
         if chave in estado:
             extra["texto"] = estado[chave]
+    # sem isto, digitar a legenda e clicar direto em "Novo achado" apagava o texto
+    for imagem in achado["imagens"]:
+        chave = f"ra_leg_{imagem['id']}_{imagem.get('versao_legenda', 0)}"
+        if chave in estado:
+            imagem["legenda"] = estado[chave]
     listas = {
         "guias": f"ra_guias_{aid}_{len(achado['guias'])}_{achado.get('revisao', 0)}",
         "outras_guias": f"ra_outrasg_{aid}_{achado.get('revisao', 0)}",
@@ -310,8 +325,8 @@ def _importar_5302(arquivo):
     existentes = {(a["processo"], g) for a in estado.ra_achados for g in a["guias"]}
     for sugestao in sugerir_achados(glosas):
         if (processo, sugestao["guia"]) not in existentes:
-            estado.ra_achados.append(
-                _achado_da_guia(estado.ra_arquivos[chave], sugestao["guia"], sugestao["linhas"]))
+            incluir_achado(estado.ra_achados, _achado_da_guia(
+                estado.ra_arquivos[chave], sugestao["guia"], sugestao["linhas"]))
     if estado.ra_achados and not estado.ra_selecionado:
         estado.ra_selecionado = estado.ra_achados[0]["id"]
 
@@ -418,7 +433,7 @@ with col_lista:
                 for rotulo in escolhidas:
                     dados, guia, linhas_guia = opcoes[rotulo]
                     novo = _achado_da_guia(dados, guia, linhas_guia)
-                    estado.ra_achados.append(novo)
+                    incluir_achado(estado.ra_achados, novo)
                 _selecionar(novo["id"])
                 st.rerun()
 
@@ -539,6 +554,11 @@ with col_form:
                 if b2.button("Remover", key=f"ra_rem_{iid}", use_container_width=True):
                     achado["imagens"].pop(i)
                     st.rerun()
+                g1, g2, _ = st.columns([1, 1, 3])
+                for coluna, operacao, rotulo in ((g1, "girar", "Girar 90°"), (g2, "espelhar", "Espelhar")):
+                    if coluna.button(rotulo, key=f"ra_{operacao}_{iid}", use_container_width=True):
+                        transformar_imagem(imagem, operacao)
+                        st.rerun()
 
         extras = achado.setdefault("extras", [])
         for i, extra in enumerate(extras):
